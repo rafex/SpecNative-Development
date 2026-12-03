@@ -393,8 +393,15 @@ def _refresh_context_index(
     heading = f"## {section}"
     if heading not in existing:
         existing = existing.rstrip() + f"\n\n{heading}\n\n"
+    # The section may carry guidance text between the heading and the table (the
+    # installed templates do). Keep that text, replace the first table, and also
+    # absorb any tables that directly follow it so indexes duplicated by older
+    # versions collapse back into a single table.
+    index_table = r"\| ID \| Estado \| [^\n]+\|\n\| --- \| --- \| --- \| --- \|\n(?:\|[^\n]*\|(?:\n|\Z))*"
     pattern = re.compile(
-        rf"(## {re.escape(section)}\s*\n\s*)\| ID \| Estado \| [^\n]+\|\n\| --- \| --- \| --- \| --- \|\n(?:\|[^\n]*\|\n)*"
+        rf"(^## {re.escape(section)}[ \t]*\n(?:(?!#|\| ID \| Estado \|)[^\n]*\n)*)"
+        rf"{index_table}(?:\s*{index_table})*",
+        re.MULTILINE,
     )
     if pattern.search(existing):
         updated = pattern.sub(lambda match: match.group(1) + table, existing, count=1)

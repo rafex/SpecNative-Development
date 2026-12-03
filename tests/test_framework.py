@@ -193,6 +193,61 @@ updated_at = "2026-01-01"
             self.assertIn("CONV-0001", (sn / "CONVENTIONS.md").read_text(encoding="utf-8"))
             self.assertIn('related_decisions = ["DEC-0001"]', next((sn / "architecture").glob("ARCH-*.md")).read_text(encoding="utf-8"))
 
+    def test_context_indexes_regenerate_template_tables_in_place(self):
+        mcp = load_mcp_module()
+        template = Path(__file__).parents[1] / "Template-Project-Agents-AI" / "spec-native"
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            sn = target / "spec-native"
+            sn.mkdir()
+            for name in ("DECISIONS.md", "ARCHITECTURE.md", "CONVENTIONS.md"):
+                (sn / name).write_text((template / name).read_text(encoding="utf-8"), encoding="utf-8")
+            mcp.REPO = target
+            mcp.SN = sn
+
+            for number in (1, 2, 3):
+                mcp.log_decision(f"Decision {number}", "Contexto.", "Decisión.", "Consecuencias.")
+                mcp.log_architecture(f"Componente {number}", "Contexto.", "Diseño.", "Consecuencias.")
+                mcp.log_convention(f"Regla {number}", "Contexto.", "Regla.", "Consecuencias.")
+
+            for name, prefix, intro in (
+                ("DECISIONS.md", "DEC", "El CLI o MCP regeneran esta sección"),
+                ("ARCHITECTURE.md", "ARCH", "El CLI o MCP pueden generar esta sección"),
+                ("CONVENTIONS.md", "CONV", "El CLI o MCP pueden generar esta sección"),
+            ):
+                content = (sn / name).read_text(encoding="utf-8")
+                self.assertEqual(content.count("| ID | Estado |"), 1, name)
+                self.assertEqual(content.count("| --- | --- | --- | --- |"), 1, name)
+                self.assertLess(content.index(intro), content.index("| ID | Estado |"), name)
+                for number in (1, 2, 3):
+                    self.assertEqual(content.count(f"[{prefix}-000{number}]"), 1, name)
+
+    def test_context_index_collapses_previously_duplicated_tables(self):
+        mcp = load_mcp_module()
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            sn = target / "spec-native"
+            sn.mkdir()
+            header = "| ID | Estado | Título | Tags |\n| --- | --- | --- | --- |\n"
+            (sn / "DECISIONS.md").write_text(
+                "# DECISIONS.md\n\n## Decisiones\n\nTexto guía.\n\n"
+                + header
+                + "\n"
+                + header
+                + "| [DEC-0001](./decisions/DEC-0001-old.md) | accepted | Old | - |\n",
+                encoding="utf-8",
+            )
+            mcp.REPO = target
+            mcp.SN = sn
+
+            mcp.log_decision("Nueva", "Contexto.", "Decisión.", "Consecuencias.")
+
+            content = (sn / "DECISIONS.md").read_text(encoding="utf-8")
+            self.assertEqual(content.count("| ID | Estado |"), 1)
+            self.assertIn("Texto guía.", content)
+            self.assertNotIn("DEC-0001-old", content)
+            self.assertIn("[DEC-0001](./decisions/DEC-0001-nueva.md)", content)
+
     def test_implement_prompt_requires_completion_evidence(self):
         mcp = load_mcp_module()
         prompt = mcp.implement_task("payments", "TASK-PAYMENTS-0001")
