@@ -182,6 +182,20 @@ python3 tools/specnative.py board --target /path/to/project --format mermaid
 python3 tools/specnative.py github-project plan --target /path/to/project # No-side-effect export plan
 ```
 
+### Quality tools
+
+```bash
+python3 tools/measure_context.py --repo /path/to/project    # tokens an agent pays at session start
+python3 tools/check_duplication.py tools install.py         # fail on duplicated functions (CONV-0001)
+```
+
+`measure_context.py` starts the MCP server and reports the schema, `AGENTS.md`
+and `context_snapshot` cost (tokens estimated as characters / 4). It needs the
+`mcp` package. `check_duplication.py` compares functions by syntax tree, so a
+renamed copy is found too; declare an intentional copy with
+`# dup-ok: <reason>`. It is published as a release asset so other repositories
+can fetch it instead of copying it.
+
 ### Work management
 
 `TASKS.md` remains the only editable execution record. `board` calculates
