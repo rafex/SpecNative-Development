@@ -97,6 +97,13 @@ _parser.add_argument(
     help="Also register write_spec and write_tasks, which replace whole documents "
          "(default: off, or $SPECNATIVE_ENABLE_WRITE_TOOLS=1)",
 )
+_parser.add_argument(
+    "--profile",
+    choices=["full", "basic"],
+    default=os.environ.get("SPECNATIVE_PROFILE", "full"),
+    help="Tools and prompts to register: full (default) or basic, the ones the template's "
+         "AGENTS.md uses (default: $SPECNATIVE_PROFILE or full)",
+)
 _ARGS, _ = _parser.parse_known_args()
 
 
@@ -131,6 +138,41 @@ mcp = FastMCP(
         "Load only the minimum context needed for the current task."
     ),
 )
+
+# ---------------------------------------------------------------------------
+# Profiles
+# "basic" registers only what the template's AGENTS.md tells an agent to use, so
+# a connection costs a fraction of the full schema. The sets are kept equal to
+# AGENTS.md by tests/test_profiles.py. Resources are always registered. The
+# opt-in write tools are registered whenever --enable-write-tools asks for them.
+# ---------------------------------------------------------------------------
+
+BASIC_TOOLS = frozenset({
+    "brief", "resume", "context_snapshot", "status", "read_spec", "read_context", "list_tasks",
+    "update_task", "checkpoint", "log_decision", "log_architecture", "log_convention",
+})
+BASIC_PROMPTS = frozenset({"start_initiative", "plan_tasks", "close_initiative"})
+WRITE_TOOLS = frozenset({"write_spec", "write_tasks"})
+
+
+def _enabled(kind: str, name: str) -> bool:
+    if _ARGS.profile == "full":
+        return True
+    if kind == "tool":
+        return name in BASIC_TOOLS or name in WRITE_TOOLS
+    return name in BASIC_PROMPTS
+
+
+def _profiled(kind: str, register):
+    """Wrap mcp.tool / mcp.prompt so that functions outside the profile are not registered."""
+    def factory(*args, **kwargs):
+        decorator = register(*args, **kwargs)
+        return lambda function: decorator(function) if _enabled(kind, function.__name__) else function
+    return factory
+
+
+mcp.tool = _profiled("tool", mcp.tool)
+mcp.prompt = _profiled("prompt", mcp.prompt)
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -3738,6 +3780,7 @@ def write_tasks(initiative: str, content: str) -> str:
 
 def _register_write_tools() -> None:
     for tool in (write_spec, write_tasks):
+        assert tool.__name__ in WRITE_TOOLS
         mcp.tool()(tool)
 
 

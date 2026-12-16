@@ -258,6 +258,8 @@ spec://schema                  → .specnative/SCHEMA.md
 
 **Opt-in write tools** (`--enable-write-tools` or `SPECNATIVE_ENABLE_WRITE_TOOLS=1`): `write_spec` and `write_tasks` replace whole documents after an explicit approval, so they are not registered by default.
 
+**Profiles**: `--profile basic` (or `SPECNATIVE_PROFILE=basic`) registers only the 12 tools and 3 prompts the template's `AGENTS.md` tells an agent to use, cutting the schema from about 7,150 to about 3,100 tokens. `full` is the default.
+
 **Prompts**: `start_initiative`, `plan_tasks`, `implement_task`, `review_against_spec`, `handoff`, `record_decision`, `record_architecture`, `record_convention`, `close_initiative`
 
 #### Global configuration

@@ -11,6 +11,7 @@ figure is only valid to compare runs of this script, not as an exact count.
 Usage:
     python3 tools/measure_context.py --repo Template-Project-Agents-AI
     python3 tools/measure_context.py --repo . --initiative my-initiative --json
+    python3 tools/measure_context.py --repo . --server-args "--profile basic"
     python3 tools/measure_context.py --repo . --server "-m specnative_pilot.mcp_server"
 
 Requires the ``mcp`` package (the same one the server needs).
@@ -21,6 +22,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import shlex
 import sys
 from pathlib import Path
 from typing import Any
@@ -85,7 +87,9 @@ def format_report(report: dict[str, Any], *, server: str, repo: str) -> str:
     return "\n".join(lines)
 
 
-async def measure_server(server: str, repo: Path, initiative: str = "") -> dict[str, Any]:
+async def measure_server(
+    server: str, repo: Path, initiative: str = "", extra_args: list[str] | None = None
+) -> dict[str, Any]:
     """Start the MCP server over stdio and measure its real context cost."""
     try:
         from mcp import ClientSession, StdioServerParameters
@@ -97,7 +101,7 @@ async def measure_server(server: str, repo: Path, initiative: str = "") -> dict[
         return item.model_dump_json(exclude_none=True)
 
     params = StdioServerParameters(
-        command=sys.executable, args=[*server_args(server), "--repo", str(repo)]
+        command=sys.executable, args=[*server_args(server), "--repo", str(repo), *(extra_args or [])]
     )
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
@@ -139,11 +143,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--server", default=str(DEFAULT_SERVER),
                         help='MCP server script, or "-m module" (default: tools/specnative_mcp.py)')
     parser.add_argument("--initiative", default="", help="also measure context_snapshot(initiative)")
+    parser.add_argument("--server-args", default="",
+                        help='extra arguments for the server, e.g. "--profile basic"')
     parser.add_argument("--json", action="store_true", help="print JSON instead of a table")
     args = parser.parse_args(argv)
 
     repo = Path(args.repo).resolve()
-    report = asyncio.run(measure_server(args.server, repo, args.initiative))
+    report = asyncio.run(measure_server(args.server, repo, args.initiative, shlex.split(args.server_args)))
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:

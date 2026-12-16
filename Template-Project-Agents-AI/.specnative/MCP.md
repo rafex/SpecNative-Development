@@ -347,6 +347,19 @@ al lanzar el servidor.
 
 El nombre de la iniciativa debe ser kebab-case en minúsculas.
 
+### Perfiles
+
+`--profile full` (por defecto) registra todo. `--profile basic`, o
+`SPECNATIVE_PROFILE=basic`, registra solo lo que el `AGENTS.md` del template le
+dice a un agente que use: 12 herramientas (`brief`, `resume`, `context_snapshot`,
+`status`, `read_spec`, `read_context`, `list_tasks`, `update_task`, `checkpoint`,
+`log_decision`, `log_architecture`, `log_convention`) y 3 prompts
+(`start_initiative`, `plan_tasks`, `close_initiative`). Los recursos se
+registran siempre. El esquema baja de unos 7 150 a unos 3 100 tokens.
+
+Una prueba mantiene el perfil igual a lo que nombra `AGENTS.md`. Las
+herramientas de escritura siguen su propio flag en cualquier perfil.
+
 ## Prompts disponibles
 
 ### Definición del proyecto (v0.6)
