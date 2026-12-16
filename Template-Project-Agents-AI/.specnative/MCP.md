@@ -236,8 +236,9 @@ export SPECNATIVE_REPO=/ruta/a/tu/proyecto
 | `capture_backlog_item(...)`  | Crea tarea válida o idea triada según la información disponible |
 | `read_spec(initiative)`      | Lee el contenido de una spec                                   |
 | `read_context(document)`     | Lee un documento de contexto por nombre corto                  |
-| `export_index()`             | Exporta specs y task files con metadata TOML como JSON         |
-| `context_snapshot(initiative?)` | Dump completo de contexto para onboarding de nuevo agente  |
+| `export_index(detailed)`     | Exporta specs y task files como JSON; `detailed=true` añade tareas y decisiones |
+| `brief()` | Orientación de nivel 0 (~300 tokens): proyecto, sesión, tablero y qué cargar después |
+| `context_snapshot(initiative?, budget_tokens?, full?)` | Contexto compacto de nivel 1 que cabe en un presupuesto de tokens (4000 por defecto); `full=True` devuelve el volcado completo anterior |
 
 ### Continuidad multi-agente (v0.5)
 
@@ -290,6 +291,34 @@ Ver `.specnative/archetypes/README.md` para el formato.
 `.specnative/templates/decisions/`. Ver los `README.md` de cada carpeta para el formato.
 
 ---
+
+### Herramientas de escritura (opt-in)
+
+Reemplazan documentos completos, algo que la regla de evidencia de
+`update_task` no permitiría, así que **no se registran por defecto**. Se activan
+con `--enable-write-tools` o `SPECNATIVE_ENABLE_WRITE_TOOLS=1`. Un agente que
+propone una spec o un plan y lo aplica tras una aprobación explícita las activa
+al lanzar el servidor.
+
+| Herramienta | Descripción |
+|---|---|
+| `write_spec(initiative, content)` | Crea o reemplaza `spec-native/specs/<iniciativa>/SPEC.md`; exige `artifact_type = "spec"` y un estado válido |
+| `write_tasks(initiative, content)` | Crea o reemplaza `spec-native/tasks/<iniciativa>/TASKS.md`; exige que exista la spec y que `initiative` coincida |
+
+El nombre de la iniciativa debe ser kebab-case en minúsculas.
+
+### Perfiles
+
+`--profile full` (por defecto) registra todo. `--profile basic`, o
+`SPECNATIVE_PROFILE=basic`, registra solo lo que el `AGENTS.md` del template le
+dice a un agente que use: 12 herramientas (`brief`, `resume`, `context_snapshot`,
+`status`, `read_spec`, `read_context`, `list_tasks`, `update_task`, `checkpoint`,
+`log_decision`, `log_architecture`, `log_convention`) y 3 prompts
+(`start_initiative`, `plan_tasks`, `close_initiative`). Los recursos se
+registran siempre. El esquema baja de unos 7 150 a unos 3 100 tokens.
+
+Una prueba mantiene el perfil igual a lo que nombra `AGENTS.md`. Las
+herramientas de escritura siguen su propio flag en cualquier perfil.
 
 ## Prompts disponibles
 

@@ -108,6 +108,7 @@ PATHS_CONTEXT = [
     "spec-native/STACK.md",
     "spec-native/CONVENTIONS.md",
     "spec-native/conventions/README.md",
+    "spec-native/conventions/CONV-0001-no-duplicar-codigo-reutilizar-o-crear-el.md",
     "spec-native/COMMANDS.md",
     "spec-native/DECISIONS.md",
     "spec-native/decisions/README.md",

@@ -33,8 +33,11 @@ jobs:
       - name: Run tests
         run: python3 -m unittest discover -s tests -v
 
+      - name: Check for duplicated code (CONV-0001)
+        run: python3 tools/check_duplication.py tools install.py
+
       - name: Compile Python sources
-        run: python3 -m py_compile install.py tools/specnative.py tools/specnative_mcp.py tools/sync_agent_commands.py
+        run: python3 -m py_compile install.py tools/specnative.py tools/specnative_mcp.py tools/sync_agent_commands.py tools/measure_context.py tools/check_duplication.py
 
       - name: Smoke test MCP server CLI
         run: python3 tools/specnative_mcp.py --help

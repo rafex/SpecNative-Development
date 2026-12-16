@@ -11,7 +11,8 @@ v0.5 adds multi-agent continuity tools:
   resume       — read last checkpoint and return a handoff summary
   update_task  — update a task state directly from MCP
   log_decision — append a new decision to DECISIONS.md
-  context_snapshot — full context dump for new-agent onboarding
+  context_snapshot — compact, budgeted context for new-agent onboarding (full=True: legacy dump)
+  brief            — level 0 orientation, a few hundred tokens
   handoff prompt   — generate structured handoff note
 
 Resources  — read repository context documents by URI
@@ -39,6 +40,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -57,6 +59,11 @@ except ImportError:
     )
 
 VERSION = "dev"  # replaced by CI on release
+
+# Valid states. tools/specnative.py keeps its own copy because this file is
+# released and installed on its own; tests/test_framework.py keeps them equal.
+SPEC_STATES = frozenset({"draft", "active", "blocked", "done", "superseded"})
+TASK_STATES = frozenset({"todo", "in_progress", "blocked", "done"})
 
 # ---------------------------------------------------------------------------
 # Configuration — resolved before FastMCP initialises
@@ -82,6 +89,20 @@ _parser.add_argument(
     type=int,
     default=8765,
     help="Port for SSE transport (default: 8765)",
+)
+_parser.add_argument(
+    "--enable-write-tools",
+    action="store_true",
+    default=os.environ.get("SPECNATIVE_ENABLE_WRITE_TOOLS", "").lower() in {"1", "true", "yes"},
+    help="Also register write_spec and write_tasks, which replace whole documents "
+         "(default: off, or $SPECNATIVE_ENABLE_WRITE_TOOLS=1)",
+)
+_parser.add_argument(
+    "--profile",
+    choices=["full", "basic"],
+    default=os.environ.get("SPECNATIVE_PROFILE", "full"),
+    help="Tools and prompts to register: full (default) or basic, the ones the template's "
+         "AGENTS.md uses (default: $SPECNATIVE_PROFILE or full)",
 )
 _ARGS, _ = _parser.parse_known_args()
 
@@ -117,6 +138,41 @@ mcp = FastMCP(
         "Load only the minimum context needed for the current task."
     ),
 )
+
+# ---------------------------------------------------------------------------
+# Profiles
+# "basic" registers only what the template's AGENTS.md tells an agent to use, so
+# a connection costs a fraction of the full schema. The sets are kept equal to
+# AGENTS.md by tests/test_profiles.py. Resources are always registered. The
+# opt-in write tools are registered whenever --enable-write-tools asks for them.
+# ---------------------------------------------------------------------------
+
+BASIC_TOOLS = frozenset({
+    "brief", "resume", "context_snapshot", "status", "read_spec", "read_context", "list_tasks",
+    "update_task", "checkpoint", "log_decision", "log_architecture", "log_convention",
+})
+BASIC_PROMPTS = frozenset({"start_initiative", "plan_tasks", "close_initiative"})
+WRITE_TOOLS = frozenset({"write_spec", "write_tasks"})
+
+
+def _enabled(kind: str, name: str) -> bool:
+    if _ARGS.profile == "full":
+        return True
+    if kind == "tool":
+        return name in BASIC_TOOLS or name in WRITE_TOOLS
+    return name in BASIC_PROMPTS
+
+
+def _profiled(kind: str, register):
+    """Wrap mcp.tool / mcp.prompt so that functions outside the profile are not registered."""
+    def factory(*args, **kwargs):
+        decorator = register(*args, **kwargs)
+        return lambda function: decorator(function) if _enabled(kind, function.__name__) else function
+    return factory
+
+
+mcp.tool = _profiled("tool", mcp.tool)
+mcp.prompt = _profiled("prompt", mcp.prompt)
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -203,6 +259,10 @@ def _task_state_summary(task_file: Path) -> str:
     for s in states:
         counts[s] = counts.get(s, 0) + 1
     return "  ".join(f"{s}:{n}" for s, n in sorted(counts.items()))
+
+
+# Task fields export_index(detailed=True) leaves out: free text that dominates its size.
+EXPORT_TASK_OMIT = frozenset({"completion_evidence", "close_criteria", "validation"})
 
 
 def _task_records() -> list[dict[str, Any]]:
@@ -393,8 +453,10 @@ def _refresh_context_index(
     heading = f"## {section}"
     if heading not in existing:
         existing = existing.rstrip() + f"\n\n{heading}\n\n"
+    # The table may be preceded by guidance text, as in the template documents.
     pattern = re.compile(
-        rf"(## {re.escape(section)}\s*\n\s*)\| ID \| Estado \| [^\n]+\|\n\| --- \| --- \| --- \| --- \|\n(?:\|[^\n]*\|\n)*"
+        rf"(## {re.escape(section)}[^\n]*\n(?:(?!## )[^\n]*\n)*?)"
+        r"\| ID \| Estado \| [^\n]+\|\n\| --- \| --- \| --- \| --- \|\n(?:\|[^\n]*\|\n)*"
     )
     if pattern.search(existing):
         updated = pattern.sub(lambda match: match.group(1) + table, existing, count=1)
@@ -424,7 +486,11 @@ def _write_context_artifact(
     body: str,
 ) -> tuple[str, Path]:
     artifact_id = _next_artifact_id(directory, prefix)
-    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:48] or doctype
+    ascii_title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_title.lower()).strip("-")
+    if len(slug) > 48:  # cut on a whole word
+        slug = slug[:48].rsplit("-", 1)[0]
+    slug = slug or doctype
     path = SN / directory / f"{artifact_id}-{slug}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     metadata = {
@@ -643,8 +709,6 @@ def validate() -> str:
         ".specnative/SCHEMA.md",
     ]
     issues = [f"missing file: {r}" for r in required if not (REPO / r).exists()]
-    valid_spec_states = {"draft", "active", "blocked", "done", "superseded"}
-    valid_task_states = {"todo", "in_progress", "blocked", "done"}
     spec_ids: set[str] = set()
 
     for spec_path in _find_specs():
@@ -656,7 +720,7 @@ def validate() -> str:
             issues.append(f"{spec_path.relative_to(REPO)}: missing spec id")
         else:
             spec_ids.add(spec_id)
-        if metadata.get("state") not in valid_spec_states:
+        if metadata.get("state") not in SPEC_STATES:
             issues.append(f"{spec_path.relative_to(REPO)}: invalid spec state")
 
     for task_path in _find_task_files():
@@ -667,7 +731,7 @@ def validate() -> str:
         spec_id = metadata.get("spec_id")
         if spec_id not in spec_ids:
             issues.append(f"{task_path.relative_to(REPO)}: spec_id does not reference an existing spec")
-        if metadata.get("state") not in valid_task_states:
+        if metadata.get("state") not in TASK_STATES:
             issues.append(f"{task_path.relative_to(REPO)}: invalid task file state")
 
         tasks = [_toml_loads(f"```toml\n{block}\n```") for block in re.findall(r"```toml\s*\n(.*?)\n```", text, re.DOTALL)][1:]
@@ -677,7 +741,7 @@ def validate() -> str:
             for field in ("id", "title", "state", "owner", "close_criteria", "validation"):
                 if field not in task:
                     issues.append(f"{task_path.relative_to(REPO)}: task {task_id} missing {field}")
-            if task.get("state") not in valid_task_states:
+            if task.get("state") not in TASK_STATES:
                 issues.append(f"{task_path.relative_to(REPO)}: task {task_id} has invalid state")
             for dependency in task.get("dependencies", []):
                 if dependency not in task_ids:
@@ -897,10 +961,17 @@ def read_context(document: str) -> str:
 
 
 @mcp.tool()
-def export_index() -> str:
+def export_index(detailed: bool = False) -> str:
     """
     Export all specs and task files with TOML metadata as a JSON string.
     Useful for programmatic processing or external tooling.
+
+    Args:
+        detailed: Also export ``tasks`` (id, title, state, priority, owner,
+            labels, dependencies, expected files, initiative and source file,
+            without the long criteria, validation and evidence text) and
+            ``decisions`` (their metadata). Off by default: it adds thousands
+            of tokens in a repository with many tasks.
     """
     result: dict[str, Any] = {"specs": [], "task_files": []}
     for sp in _find_specs():
@@ -911,6 +982,15 @@ def export_index() -> str:
         meta = _toml_loads(tf.read_text(encoding="utf-8"))
         meta["_path"] = str(tf.relative_to(REPO))
         result["task_files"].append(meta)
+    if detailed:
+        result["tasks"] = [
+            {key: value for key, value in task.items() if key not in EXPORT_TASK_OMIT} for task in _task_records()
+        ]
+        result["decisions"] = []
+        for path in _decision_files():
+            meta = _toml_loads(path.read_text(encoding="utf-8"))
+            meta["_path"] = str(path.relative_to(REPO))
+            result["decisions"].append(meta)
     return json.dumps(result, indent=2, ensure_ascii=False)
 
 
@@ -929,10 +1009,7 @@ def resume() -> str:
     if not session_path.exists():
         return "No SESSION.md found. Start fresh or call status() to see active specs."
 
-    text = session_path.read_text(encoding="utf-8")
-    meta = _toml_loads(text)
-
-    session = meta.get("session", meta)  # support both [session] table and flat
+    session, sections = _session_meta()
     state = session.get("state", "idle")
 
     if state == "idle":
@@ -946,16 +1023,6 @@ def resume() -> str:
     agent = session.get("agent", "(unknown)")
     intent = session.get("intent", "")
     last_updated = session.get("last_updated", "")
-
-    # Extract narrative sections from markdown body
-    sections: dict[str, str] = {}
-    body_match = re.search(r"\+\+\+.*?\+\+\+(.*)", text, re.DOTALL)
-    body = body_match.group(1) if body_match else text
-    for m in re.finditer(r"^##\s+(.+?)\s*$\n(.*?)(?=^##\s|\Z)", body, re.MULTILINE | re.DOTALL):
-        heading = m.group(1).strip()
-        content = m.group(2).strip()
-        if content and not content.startswith("<!--"):
-            sections[heading] = content
 
     lines = [
         f"SESSION RESUME — {REPO.name}",
@@ -1046,9 +1113,8 @@ def update_task(
         completion_evidence: Required when state is done. Records the observed
                              validation result, not only the planned validation.
     """
-    valid_states = {"todo", "in_progress", "blocked", "done"}
-    if state not in valid_states:
-        return f"Invalid state '{state}'. Must be one of: {', '.join(sorted(valid_states))}"
+    if state not in TASK_STATES:
+        return f"Invalid state '{state}'. Must be one of: {', '.join(sorted(TASK_STATES))}"
     if state == "done" and not completion_evidence.strip():
         return "completion_evidence is required when moving a task to 'done'."
 
@@ -1247,16 +1313,241 @@ def read_context_artifact(artifact_id: str) -> str:
     return f"Context artifact not found: {artifact_id}"
 
 
+# ---------------------------------------------------------------------------
+# Context by levels
+#   L0  brief()                       orientation, a few hundred tokens
+#   L1  context_snapshot(initiative)  compact, fits a token budget
+#   L2  read_context / read_spec / list_tasks / read_context_artifact  on demand
+# context_snapshot(full=True) keeps the legacy unbounded dump.
+# ---------------------------------------------------------------------------
+
+DEFAULT_SNAPSHOT_BUDGET = 4000
+BRIEF_BUDGET = 400
+_CHARS_PER_TOKEN = 4  # same estimate as tools/measure_context.py
+_SPEC_PRIORITY = ("resumen", "summary", "objetivo", "goal", "criterios de aceptaci", "acceptance")
+
+
+def _est_tokens(text: str) -> int:
+    return round(len(text) / _CHARS_PER_TOKEN)
+
+
+def _clip(text: str, max_tokens: int, pointer: str) -> str:
+    """Cut *text* to about *max_tokens* on a line boundary and say how to read the rest."""
+    max_chars = max(max_tokens, 0) * _CHARS_PER_TOKEN
+    if len(text) <= max_chars:
+        return text
+    marker = f"\n… [clipped — full text: {pointer}]"
+    keep = max(max_chars - len(marker), 0)
+    cut = text[:keep]
+    newline = cut.rfind("\n")
+    if newline > keep // 2:
+        cut = cut[:newline]
+    return cut.rstrip() + marker
+
+
+def _digest(text: str, max_tokens: int, pointer: str) -> str:
+    """Compact markdown: drop TOML blocks and comments, collapse blank lines, then clip."""
+    text = re.sub(r"```toml.*?```", "", text, flags=re.DOTALL)
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    return _clip(text, max_tokens, pointer)
+
+
+def _allocate(wants: list[int], total: int) -> list[int]:
+    """Split *total* tokens: small requests are met in full, the rest share what is left."""
+    grants = [0] * len(wants)
+    order = sorted(range(len(wants)), key=lambda index: wants[index])
+    left = max(total, 0)
+    for position, index in enumerate(order):
+        share = left // (len(order) - position)
+        grants[index] = min(wants[index], share)
+        left -= grants[index]
+    return grants
+
+
+def _session_meta() -> tuple[dict[str, Any], dict[str, str]]:
+    """Return the SESSION.md fields and its markdown sections."""
+    path = SN / "SESSION.md"
+    if not path.exists():
+        return {}, {}
+    text = path.read_text(encoding="utf-8")
+    meta = _toml_loads(text)
+    session = meta.get("session", meta)
+    body_match = re.search(r"\+\+\+.*?\+\+\+(.*)", text, re.DOTALL)
+    body = body_match.group(1) if body_match else text
+    sections: dict[str, str] = {}
+    for match in re.finditer(r"^##\s+(.+?)\s*$\n(.*?)(?=^##\s|\Z)", body, re.MULTILINE | re.DOTALL):
+        content = match.group(2).strip()
+        if content and not content.startswith("<!--"):
+            sections[match.group(1).strip()] = content
+    return session, sections
+
+
+def _session_block() -> str:
+    session, sections = _session_meta()
+    if not session:
+        return "## SESSION\n(no SESSION.md)"
+    state = session.get("state", "idle")
+    if state == "idle":
+        return "## SESSION\nidle — no active work."
+    lines = [
+        "## SESSION",
+        f"state={state} initiative={session.get('initiative', '?')} task={session.get('task', '?')} "
+        f"agent={session.get('agent', '?')} updated={session.get('last_updated', '?')}",
+    ]
+    if session.get("intent"):
+        lines.append(f"intent: {session['intent']}")
+    if sections.get("Next steps"):
+        lines.append("next steps:\n" + _clip(sections["Next steps"], 150, "read_context('session')"))
+    return "\n".join(lines)
+
+
+def _spec_digest(initiative: str, max_tokens: int) -> str:
+    path = SN / "specs" / initiative / "SPEC.md"
+    if not path.exists():
+        return f"(spec not found: spec-native/specs/{initiative}/SPEC.md)"
+    text = path.read_text(encoding="utf-8")
+    meta = _toml_loads(text)
+    sections = re.findall(r"^##\s+(.+?)\s*$\n(.*?)(?=^##\s|\Z)", text, re.MULTILINE | re.DOTALL)
+    chosen = [(name, body.strip()) for name, body in sections if name.lower().startswith(_SPEC_PRIORITY)]
+    others = [name for name, _ in sections if not name.lower().startswith(_SPEC_PRIORITY)]
+    parts = [f"{meta.get('id', 'SPEC')} · state={meta.get('state', '?')}"]
+    parts += [f"### {name}\n{body}" for name, body in chosen]
+    if others:
+        parts.append(f"Other sections (not loaded): {', '.join(others)}")
+    return _clip("\n\n".join(parts), max_tokens, f"read_spec('{initiative}')")
+
+
+def _tasks_digest(initiative: str, max_tokens: int) -> str:
+    records = [task for task in _task_records() if task["initiative"] == initiative]
+    if not records:
+        return "(no tasks)"
+    rank = {"in_progress": 0, "blocked": 1, "todo": 2}
+    active = sorted(
+        (task for task in records if task.get("state") != "done"),
+        key=lambda task: (rank.get(task.get("state", "todo"), 3), task["id"]),
+    )
+    lines = [f"{len(active)} active, {len(records) - len(active)} done (done tasks not listed)"]
+    for task in active:
+        dependencies = ", ".join(task.get("dependencies", [])) or "-"
+        lines.append(
+            f"- {task['id']} [{task.get('state', 'todo')}] {task.get('title', '')}"
+            f" | deps: {dependencies} | close: {task.get('close_criteria', '')}"
+        )
+    return _clip("\n".join(lines), max_tokens, f"list_tasks('{initiative}')")
+
+
+def _first_paragraph(text: str, max_tokens: int, pointer: str) -> str:
+    text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+    for block in re.split(r"\n\s*\n", text):
+        block = block.strip()
+        if block and not block.startswith("#"):
+            return _clip(" ".join(block.split()), max_tokens, pointer)
+    return ""
+
+
 @mcp.tool()
-def context_snapshot(initiative: str = "") -> str:
+def brief() -> str:
     """
-    Return a full context dump for onboarding a new agent.
-    Includes: product, architecture, stack, active spec, pending tasks, session.
-    Use this when starting work in an unfamiliar repository.
+    Level 0 orientation (a few hundred tokens): what the project is, the active
+    session, the delivery board and what to load next. Call this first; ask for
+    more with context_snapshot(initiative), read_spec, list_tasks or read_context.
+    """
+    session, _ = _session_meta()
+    state = session.get("state", "idle") if session else "idle"
+    lines = [f"SpecNative brief — {REPO.name}"]
+
+    product_path = SN / "PRODUCT.md"
+    if product_path.exists():
+        summary = _first_paragraph(product_path.read_text(encoding="utf-8"), 70, "read_context('product')")
+        if summary:
+            lines.append(f"Product: {summary}")
+
+    if state == "idle":
+        lines.append("Session: idle (no active work)")
+    else:
+        lines.append(
+            f"Session: {state} · {session.get('initiative', '?')} · {session.get('task', '?')}"
+        )
+        if session.get("intent"):
+            lines.append("  intent: " + _clip(session["intent"], 60, "resume()"))
+
+    board = _delivery_board()
+    lines.append("Board: " + " ".join(f"{column}:{len(tasks)}" for column, tasks in board.items()))
+    for column in ("in_progress", "ready"):
+        for task in board[column][:3]:
+            lines.append(f"  - {task['id']} [{column}] {task.get('title', '')}")
+
+    specs = []
+    for spec_path in _find_specs():
+        spec_state = _toml_loads(spec_path.read_text(encoding="utf-8")).get("state", "?")
+        if spec_state != "done":
+            specs.append(f"{spec_path.parent.name}({spec_state})")
+    if specs:
+        lines.append("Specs: " + ", ".join(specs[:5]) + (f" +{len(specs) - 5} more" if len(specs) > 5 else ""))
+
+    lines.append("More: context_snapshot(initiative) · read_spec · list_tasks · resume()")
+    return _clip("\n".join(lines), BRIEF_BUDGET, "context_snapshot(initiative)")
+
+
+@mcp.tool()
+def context_snapshot(
+    initiative: str = "",
+    budget_tokens: int = DEFAULT_SNAPSHOT_BUDGET,
+    full: bool = False,
+) -> str:
+    """
+    Level 1 context for onboarding an agent, compact by default.
+    Includes the session, product, architecture, stack, decisions, roadmap and,
+    when an initiative is given, its spec summary and its active tasks. Each
+    part is trimmed to fit the budget and every trimmed part says how to read
+    the rest. Start with brief() when you only need orientation.
 
     Args:
-        initiative: Optional — include spec and tasks for this initiative
+        initiative:    Optional — include spec and tasks for this initiative
+        budget_tokens: Approximate token budget for the whole answer (default 4000)
+        full:          True returns the legacy unbounded dump of every document
     """
+    if full:
+        return _full_snapshot(initiative)
+
+    budget = max(int(budget_tokens), 600)
+    header = (
+        f"# SpecNative Context Snapshot — {REPO.name}\n"
+        f"Generated: {_now_iso()} · budget ~{budget} tokens · everything: context_snapshot(full=True)\n"
+    )
+    session_block = _session_block()
+    footer_reserve = 120
+    remaining = budget - _est_tokens(header) - _est_tokens(session_block) - footer_reserve
+
+    items: list[tuple[str, str, str]] = []  # (title, text, pointer)
+    for label, document in (
+        ("PRODUCT", "product"), ("ARCHITECTURE", "architecture"), ("STACK", "stack"),
+        ("DECISIONS", "decisions"), ("ROADMAP", "roadmap"),
+    ):
+        items.append((label, _read(SN / f"{label}.md"), f"read_context('{document}')"))
+    if initiative:
+        items.append((f"SPEC ({initiative})", _spec_digest(initiative, 10**9), f"read_spec('{initiative}')"))
+        items.append((f"TASKS ({initiative})", _tasks_digest(initiative, 10**9), f"list_tasks('{initiative}')"))
+
+    digests = [_digest(text, 10**9, pointer) for _, text, pointer in items]
+    grants = _allocate([_est_tokens(text) for text in digests], remaining)
+
+    parts = [header, session_block, ""]
+    clipped: list[str] = []
+    for (title, _, pointer), text, grant in zip(items, digests, grants):
+        if _est_tokens(text) > grant:
+            text = _clip(text, grant, pointer)
+            clipped.append(f"{title}: {pointer}")
+        parts += [f"## {title}", text, ""]
+    if clipped:
+        parts += ["## Clipped to fit the budget — read more with", *(f"- {entry}" for entry in clipped)]
+    return _clip("\n".join(parts), budget, "context_snapshot(full=True)")
+
+
+def _full_snapshot(initiative: str = "") -> str:
+    """Legacy unbounded dump: every core document, plus the initiative's spec and tasks."""
     parts: list[str] = [
         f"# SpecNative Context Snapshot — {REPO.name}",
         f"Generated: {_now_iso()}",
@@ -3447,11 +3738,85 @@ def apply_decision_snippet(snippet_name: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Opt-in write tools
+# They replace whole documents, which update_task's evidence rule would not
+# allow, so they are registered only with --enable-write-tools. An agent that
+# proposes a spec or a plan and applies it after explicit approval enables them.
+# ---------------------------------------------------------------------------
+
+def _initiative_path(initiative: str) -> Path | None:
+    """Return the initiative's specs directory, or None for an invalid slug."""
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", initiative):
+        return None
+    return SN / "specs" / initiative
+
+
+def write_spec(initiative: str, content: str) -> str:
+    """
+    Create or replace an initiative SPEC.md after the caller has explicitly
+    approved the proposal.
+
+    Args:
+        initiative: Kebab-case initiative folder name.
+        content: Complete SPEC.md content, including its TOML metadata block.
+    """
+    directory = _initiative_path(initiative)
+    if directory is None:
+        return "Invalid initiative name. Use lowercase kebab-case."
+    metadata = _toml_loads(content)
+    if metadata.get("artifact_type") != "spec":
+        return "SPEC.md must contain artifact_type = \"spec\" metadata."
+    if metadata.get("state") not in SPEC_STATES:
+        return "SPEC.md must declare a valid SpecNative state."
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "SPEC.md").write_text(content.rstrip() + "\n", encoding="utf-8")
+    return f"spec-native/specs/{initiative}/SPEC.md written."
+
+
+def write_tasks(initiative: str, content: str) -> str:
+    """
+    Create or replace an initiative TASKS.md after the caller has explicitly
+    approved the proposal.
+
+    Args:
+        initiative: Kebab-case initiative folder name.
+        content: Complete TASKS.md content, including TOML metadata.
+    """
+    directory = _initiative_path(initiative)
+    if directory is None:
+        return "Invalid initiative name. Use lowercase kebab-case."
+    if not (directory / "SPEC.md").exists():
+        return f"Cannot write tasks before spec-native/specs/{initiative}/SPEC.md exists."
+    metadata = _toml_loads(content)
+    if metadata.get("artifact_type") != "task_file":
+        return "TASKS.md must contain artifact_type = \"task_file\" metadata."
+    if metadata.get("initiative") != initiative:
+        return "TASKS.md initiative metadata does not match the requested initiative."
+    destination = SN / "tasks" / initiative / "TASKS.md"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(content.rstrip() + "\n", encoding="utf-8")
+    return f"spec-native/tasks/{initiative}/TASKS.md written."
+
+
+def _register_write_tools() -> None:
+    for tool in (write_spec, write_tasks):
+        assert tool.__name__ in WRITE_TOOLS
+        mcp.tool()(tool)
+
+
+if _ARGS.enable_write_tools:
+    _register_write_tools()
+
+# ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 
-if __name__ == "__main__":
+def main() -> None:
     if _ARGS.transport == "sse":
         mcp.run(transport="sse", port=_ARGS.port)
     else:
         mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()

@@ -14,23 +14,28 @@ from tools import specnative
 import install
 
 
-def load_mcp_module():
-    """Load the MCP server with a minimal decorator stub for unit tests."""
+def load_mcp_module(registered=None):
+    """Load the MCP server with a minimal decorator stub for unit tests.
+
+    When *registered* is a list, every tool, prompt and resource the server
+    registers is appended to it as a ``(kind, function name)`` pair.
+    """
+    def decorator(kind):
+        def register(*args, **kwargs):
+            def apply(function):
+                if registered is not None:
+                    registered.append((kind, function.__name__))
+                return function
+            return apply
+        return staticmethod(register)
+
     class FakeMCP:
         def __init__(self, *args, **kwargs):
             pass
 
-        @staticmethod
-        def tool(*args, **kwargs):
-            return lambda function: function
-
-        @staticmethod
-        def resource(*args, **kwargs):
-            return lambda function: function
-
-        @staticmethod
-        def prompt(*args, **kwargs):
-            return lambda function: function
+        tool = decorator("tool")
+        resource = decorator("resource")
+        prompt = decorator("prompt")
 
     mcp_module = types.ModuleType("mcp")
     server_module = types.ModuleType("mcp.server")

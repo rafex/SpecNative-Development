@@ -157,8 +157,9 @@ python3 install.py --global --migrate-local --target /path/to/repo</code></pre>
                 <tr><td><code>read_context_artifact(id)</code></td><td>Reads one DEC, ARCH, or CONV artifact</td></tr>
                 <tr><td><code>read_spec(initiative)</code></td><td>Read a spec file</td></tr>
                 <tr><td><code>read_context(document)</code></td><td>Read any context doc by name (includes <code>session</code>)</td></tr>
-                <tr><td><code>export_index()</code></td><td>Export all metadata as JSON</td></tr>
-                <tr><td><code>context_snapshot(initiative?)</code></td><td>Full context dump for new-agent onboarding</td></tr>
+                <tr><td><code>export_index(detailed=False)</code></td><td>Export all metadata as JSON; <code>detailed=True</code> adds each task and decision</td></tr>
+                <tr><td><code>brief()</code></td><td>Level 0 orientation (~300 tokens): project, session, board and what to load next</td></tr>
+                <tr><td><code>context_snapshot(initiative?, budget_tokens?, full?)</code></td><td>Level 1 compact context within a token budget (default 4000); <code>full=True</code> returns the legacy unbounded dump</td></tr>
               </tbody>
             </table>
 
@@ -492,7 +493,7 @@ python3 install.py --global --migrate-local --target /path/to/repo</code></pre>
             <h3>Agent workflow (from AGENTS.md)</h3>
             <ol class="step-list">
               <li><div><strong>Check for active session</strong><p>Call <code>resume()</code> — if SESSION.md state is not idle, read what the previous agent left and continue from there.</p></div></li>
-              <li><div><strong>Load minimum context</strong><p>Call <code>context_snapshot()</code> for a full dump, or read individual docs via <code>read_context()</code>.</p></div></li>
+              <li><div><strong>Load minimum context</strong><p>Call <code>brief()</code> for orientation, <code>context_snapshot()</code> for a compact budgeted view (<code>full=True</code> for everything), or read individual docs via <code>read_context()</code>.</p></div></li>
               <li><div><strong>Check spec-native/ROADMAP.md</strong><p>Confirm the initiative aligns with current project direction before creating a spec.</p></div></li>
               <li><div><strong>Read spec-native/DECISIONS.md</strong><p>Respect persistent trade-offs that condition the current design.</p></div></li>
               <li><div><strong>Review or create a SPEC.md in spec-native/specs/</strong><p>Use MCP prompt <code>start_initiative()</code> for new initiatives.</p></div></li>

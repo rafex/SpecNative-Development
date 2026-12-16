@@ -185,6 +185,20 @@ python3 tools/specnative.py board --target /path/to/project --format mermaid
 python3 tools/specnative.py github-project plan --target /path/to/project # No-side-effect export plan
 ```
 
+### Quality tools
+
+```bash
+python3 tools/measure_context.py --repo /path/to/project    # tokens an agent pays at session start
+python3 tools/check_duplication.py tools install.py         # fail on duplicated functions (CONV-0001)
+```
+
+`measure_context.py` starts the MCP server and reports the schema, `AGENTS.md`
+and `context_snapshot` cost (tokens estimated as characters / 4). It needs the
+`mcp` package. `check_duplication.py` compares functions by syntax tree, so a
+renamed copy is found too; declare an intentional copy with
+`# dup-ok: <reason>`. It is published as a release asset so other repositories
+can fetch it instead of copying it.
+
 ### Work management
 
 `TASKS.md` remains the only editable execution record. `board` calculates
@@ -235,14 +249,19 @@ spec://schema                  → .specnative/SCHEMA.md
 | `read_context_artifact(id)` | Read one decision, architecture, or convention artifact |
 | `read_spec(initiative)` | Read a spec file |
 | `read_context(document)` | Read a context document |
-| `export_index()` | Export specs/tasks as JSON |
-| `context_snapshot(initiative?)` | Full context dump for new-agent onboarding |
+| `export_index(detailed=False)` | Export specs/tasks as JSON; `detailed=True` adds each task and decision |
+| `brief()` | Level 0 orientation (~300 tokens): project, session, board and what to load next |
+| `context_snapshot(initiative?, budget_tokens?, full?)` | Level 1 compact context that fits a token budget (default 4000); `full=True` returns the legacy unbounded dump |
 | `resume()` | Read SESSION.md and return continuity summary |
 | `checkpoint(initiative, task_id, intent, next_steps, ...)` | Save work state |
 | `update_task(initiative, task_id, state, notes?, completion_evidence?)` | Update task state; evidence is required to close |
 | `log_decision(title, context, decision, consequences)` | Append decision |
 | `log_architecture(title, context, design, consequences)` | Create an architecture artifact and refresh its index |
 | `log_convention(title, rationale, rule, consequences)` | Create a convention artifact and refresh its index |
+
+**Opt-in write tools** (`--enable-write-tools` or `SPECNATIVE_ENABLE_WRITE_TOOLS=1`): `write_spec` and `write_tasks` replace whole documents after an explicit approval, so they are not registered by default.
+
+**Profiles**: `--profile basic` (or `SPECNATIVE_PROFILE=basic`) registers only the 12 tools and 3 prompts the template's `AGENTS.md` tells an agent to use, cutting the schema from about 7,150 to about 3,100 tokens. `full` is the default.
 
 **Prompts**: `start_initiative`, `plan_tasks`, `implement_task`, `review_against_spec`, `handoff`, `record_decision`, `record_architecture`, `record_convention`, `close_initiative`
 
@@ -279,7 +298,7 @@ Claude Desktop is configured only when it is installed.
 
 1. Read `AGENTS.md` — what is SpecNative, where is everything, how to use MCP.
 2. Call `resume()` — check if another agent left work in progress.
-3. Call `context_snapshot()` or read `spec-native/ROADMAP.md` for orientation.
+3. Call `brief()`, then `context_snapshot(initiative)` (compact, budgeted) or read `spec-native/ROADMAP.md` for orientation.
 4. Read `spec-native/DECISIONS.md` — respect persistent trade-offs.
 5. Review or create a spec in `spec-native/specs/`.
 6. Derive tasks in `spec-native/tasks/`.
