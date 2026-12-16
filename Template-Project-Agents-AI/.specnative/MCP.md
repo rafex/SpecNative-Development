@@ -276,7 +276,7 @@ export SPECNATIVE_REPO=/ruta/a/tu/proyecto
 | `capture_backlog_item(...)`  | Crea tarea válida o idea triada según la información disponible |
 | `read_spec(initiative)`      | Lee el contenido de una spec                                   |
 | `read_context(document)`     | Lee un documento de contexto por nombre corto                  |
-| `export_index()`             | Exporta specs y task files con metadata TOML como JSON         |
+| `export_index(detailed)`     | Exporta specs y task files como JSON; `detailed=true` añade tareas y decisiones |
 | `brief()` | Orientación de nivel 0 (~300 tokens): proyecto, sesión, tablero y qué cargar después |
 | `context_snapshot(initiative?, budget_tokens?, full?)` | Contexto compacto de nivel 1 que cabe en un presupuesto de tokens (4000 por defecto); `full=True` devuelve el volcado completo anterior |
 

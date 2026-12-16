@@ -261,6 +261,10 @@ def _task_state_summary(task_file: Path) -> str:
     return "  ".join(f"{s}:{n}" for s, n in sorted(counts.items()))
 
 
+# Task fields export_index(detailed=True) leaves out: free text that dominates its size.
+EXPORT_TASK_OMIT = frozenset({"completion_evidence", "close_criteria", "validation"})
+
+
 def _task_records() -> list[dict[str, Any]]:
     """Normalize task metadata for read-only backlog and board projections."""
     records: list[dict[str, Any]] = []
@@ -957,10 +961,17 @@ def read_context(document: str) -> str:
 
 
 @mcp.tool()
-def export_index() -> str:
+def export_index(detailed: bool = False) -> str:
     """
     Export all specs and task files with TOML metadata as a JSON string.
     Useful for programmatic processing or external tooling.
+
+    Args:
+        detailed: Also export ``tasks`` (id, title, state, priority, owner,
+            labels, dependencies, expected files, initiative and source file,
+            without the long criteria, validation and evidence text) and
+            ``decisions`` (their metadata). Off by default: it adds thousands
+            of tokens in a repository with many tasks.
     """
     result: dict[str, Any] = {"specs": [], "task_files": []}
     for sp in _find_specs():
@@ -971,6 +982,15 @@ def export_index() -> str:
         meta = _toml_loads(tf.read_text(encoding="utf-8"))
         meta["_path"] = str(tf.relative_to(REPO))
         result["task_files"].append(meta)
+    if detailed:
+        result["tasks"] = [
+            {key: value for key, value in task.items() if key not in EXPORT_TASK_OMIT} for task in _task_records()
+        ]
+        result["decisions"] = []
+        for path in _decision_files():
+            meta = _toml_loads(path.read_text(encoding="utf-8"))
+            meta["_path"] = str(path.relative_to(REPO))
+            result["decisions"].append(meta)
     return json.dumps(result, indent=2, ensure_ascii=False)
 
 

@@ -246,7 +246,7 @@ spec://schema                  → .specnative/SCHEMA.md
 | `read_context_artifact(id)` | Read one decision, architecture, or convention artifact |
 | `read_spec(initiative)` | Read a spec file |
 | `read_context(document)` | Read a context document |
-| `export_index()` | Export specs/tasks as JSON |
+| `export_index(detailed=False)` | Export specs/tasks as JSON; `detailed=True` adds each task and decision |
 | `brief()` | Level 0 orientation (~300 tokens): project, session, board and what to load next |
 | `context_snapshot(initiative?, budget_tokens?, full?)` | Level 1 compact context that fits a token budget (default 4000); `full=True` returns the legacy unbounded dump |
 | `resume()` | Read SESSION.md and return continuity summary |
