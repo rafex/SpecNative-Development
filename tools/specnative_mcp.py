@@ -40,6 +40,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -437,7 +438,8 @@ def _write_context_artifact(
     body: str,
 ) -> tuple[str, Path]:
     artifact_id = _next_artifact_id(directory, prefix)
-    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:48] or doctype
+    ascii_title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_title.lower()).strip("-")[:48] or doctype
     path = SN / directory / f"{artifact_id}-{slug}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     metadata = {
