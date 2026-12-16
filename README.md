@@ -233,13 +233,16 @@ spec://schema                  → .specnative/SCHEMA.md
 | `read_spec(initiative)` | Read a spec file |
 | `read_context(document)` | Read a context document |
 | `export_index()` | Export specs/tasks as JSON |
-| `context_snapshot(initiative?)` | Full context dump for new-agent onboarding |
+| `brief()` | Level 0 orientation (~300 tokens): project, session, board and what to load next |
+| `context_snapshot(initiative?, budget_tokens?, full?)` | Level 1 compact context that fits a token budget (default 4000); `full=True` returns the legacy unbounded dump |
 | `resume()` | Read SESSION.md and return continuity summary |
 | `checkpoint(initiative, task_id, intent, next_steps, ...)` | Save work state |
 | `update_task(initiative, task_id, state, notes?, completion_evidence?)` | Update task state; evidence is required to close |
 | `log_decision(title, context, decision, consequences)` | Append decision |
 | `log_architecture(title, context, design, consequences)` | Create an architecture artifact and refresh its index |
 | `log_convention(title, rationale, rule, consequences)` | Create a convention artifact and refresh its index |
+
+**Opt-in write tools** (`--enable-write-tools` or `SPECNATIVE_ENABLE_WRITE_TOOLS=1`): `write_spec` and `write_tasks` replace whole documents after an explicit approval, so they are not registered by default.
 
 **Prompts**: `start_initiative`, `plan_tasks`, `implement_task`, `review_against_spec`, `handoff`, `record_decision`, `record_architecture`, `record_convention`, `close_initiative`
 
@@ -270,7 +273,7 @@ workspace; `SPECNATIVE_REPO` or `select_repository(path)` are fallbacks.
 
 1. Read `AGENTS.md` — what is SpecNative, where is everything, how to use MCP.
 2. Call `resume()` — check if another agent left work in progress.
-3. Call `context_snapshot()` or read `spec-native/ROADMAP.md` for orientation.
+3. Call `brief()`, then `context_snapshot(initiative)` (compact, budgeted) or read `spec-native/ROADMAP.md` for orientation.
 4. Read `spec-native/DECISIONS.md` — respect persistent trade-offs.
 5. Review or create a spec in `spec-native/specs/`.
 6. Derive tasks in `spec-native/tasks/`.

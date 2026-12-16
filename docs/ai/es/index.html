@@ -154,7 +154,8 @@ claude mcp add specnative \
                 <tr><td><code>read_spec(initiative)</code></td><td>Leer una spec</td></tr>
                 <tr><td><code>read_context(document)</code></td><td>Leer cualquier documento de contexto (incluye <code>session</code>)</td></tr>
                 <tr><td><code>export_index()</code></td><td>Exportar toda la metadata como JSON</td></tr>
-                <tr><td><code>context_snapshot(initiative?)</code></td><td>Dump completo de contexto para onboarding</td></tr>
+                <tr><td><code>brief()</code></td><td>Orientación de nivel 0 (~300 tokens): proyecto, sesión, tablero y qué cargar después</td></tr>
+                <tr><td><code>context_snapshot(initiative?, budget_tokens?, full?)</code></td><td>Contexto compacto de nivel 1 dentro de un presupuesto de tokens (4000 por defecto); <code>full=True</code> devuelve el volcado completo anterior</td></tr>
               </tbody>
             </table>
 
