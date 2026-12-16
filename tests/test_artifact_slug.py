@@ -29,6 +29,10 @@ class ArtifactSlugTest(unittest.TestCase):
     def test_enye_and_diaeresis(self):
         self.assertEqual(self.file_name("Año de güe"), "CONV-0001-ano-de-gue.md")
 
+    def test_long_titles_are_cut_on_a_whole_word(self):
+        name = self.file_name("No duplicar código: reutilizar, o crear el mecanismo para compartirlo")
+        self.assertEqual(name, "CONV-0001-no-duplicar-codigo-reutilizar-o-crear-el.md")
+
     def test_title_without_ascii_falls_back_to_the_doctype(self):
         self.assertEqual(self.file_name("¿¡!?"), "CONV-0001-convention.md")
 

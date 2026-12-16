@@ -407,8 +407,10 @@ def _refresh_context_index(
     heading = f"## {section}"
     if heading not in existing:
         existing = existing.rstrip() + f"\n\n{heading}\n\n"
+    # The table may be preceded by guidance text, as in the template documents.
     pattern = re.compile(
-        rf"(## {re.escape(section)}\s*\n\s*)\| ID \| Estado \| [^\n]+\|\n\| --- \| --- \| --- \| --- \|\n(?:\|[^\n]*\|\n)*"
+        rf"(## {re.escape(section)}[^\n]*\n(?:(?!## )[^\n]*\n)*?)"
+        r"\| ID \| Estado \| [^\n]+\|\n\| --- \| --- \| --- \| --- \|\n(?:\|[^\n]*\|\n)*"
     )
     if pattern.search(existing):
         updated = pattern.sub(lambda match: match.group(1) + table, existing, count=1)
@@ -439,7 +441,10 @@ def _write_context_artifact(
 ) -> tuple[str, Path]:
     artifact_id = _next_artifact_id(directory, prefix)
     ascii_title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
-    slug = re.sub(r"[^a-z0-9]+", "-", ascii_title.lower()).strip("-")[:48] or doctype
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_title.lower()).strip("-")
+    if len(slug) > 48:  # cut on a whole word
+        slug = slug[:48].rsplit("-", 1)[0]
+    slug = slug or doctype
     path = SN / directory / f"{artifact_id}-{slug}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     metadata = {
